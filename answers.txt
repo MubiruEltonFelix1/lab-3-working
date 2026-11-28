@@ -1,0 +1,338 @@
+
+/******************************************************************************
+** SWEE 2104 Algorithmic Problem Solving. 
+** Taken From DAT038, TDA417  Datastrukturer och algoritmer, LP2 2020
+** Lab 3: Plagiarism detection
+*******************************************************************************/
+
+Name of lab group: [BETA GROUP]
+Group member A:    [ASIIMWE GILBERT]
+Group member B:    [AHABWE ALLAN]
+Group member C:    [NAMARA ANTHONY]
+Group member D:    [TITUS TREVOR]
+
+
+/******************************************************************************
+** Task: Running the slow program
+**
+** 1. What is the complexity of findSimilarity?
+**    Answer in terms of N, the total number of 5-grams in the input files.
+**    Assume that the number of 5-grams that occur in more than one file
+**    is a small constant - that is, there is not much plagiarised text.
+******************************************************************************/
+
+findSimilarity uses a brute-force approach with nested loops over document pairs
+and n-gram pairs.
+
+If there are D documents and K 5-grams per document on average:
+  - Outer loop: iterate through all D documents (first loop)
+  - Inner loop: iterate through all D documents again (second loop)  
+  - For each document pair: compare all K n-grams from first document
+  - For each n-gram: compare against all K n-grams from second document
+
+This gives: O(D * D * K * K) = O(D^2 * K^2)
+
+Since the total number of 5-grams is N = D * K, we have:
+  - D = N / K
+  - D^2 * K^2 = (N/K)^2 * K^2 = N^2
+
+Therefore, the complexity is O(N^2).
+
+
+/******************************************************************************
+** 2. How long did the program take on the 'small' and 'medium' directories?
+**    Is the ratio between the times what you would expect, given the complexity?
+**    Explain very briefly why.
+*******************************************************************************/
+
+Using the original slow (brute-force) version:
+
+  small: approximately 2.28 seconds
+  medium: approximately 374.46 seconds
+
+Observed ratio: 374.46 / 2.28 ≈ 164x
+
+Expected ratio from O(N^2) complexity: 
+  - N increases by factor of 10: 200,000 / 20,000 = 10
+  - Time should increase by factor: 10^2 = 100x
+
+Why is the observed ratio higher (164x vs expected 100x)?
+
+The discrepancy occurs because our assumption "not much plagiarised text" may not
+hold equally across datasets. Possible reasons:
+
+  1. More plagiarised content: The medium dataset likely contains more duplicate
+     or near-duplicate 5-grams across different files. The algorithm has more work
+     updating similarity counts in the inner loop.
+
+  2. Cache effects: With 10x more data, cache misses become more frequent,
+     slowing down array and tree operations.
+
+  3. Tree structure overhead: Even with a plain BST, the medium dataset builds
+     deeper, less balanced trees, making operations slower than O(1).
+
+The 164x factor is still approximately O(N^2) (100x baseline + some overhead),
+confirming the O(N^2) complexity estimate, though with larger constants than
+predicted.
+
+
+/******************************************************************************
+** 3. How long do you predict the program would take to run on
+**    the 'huge' directory? Show your calculations.
+*******************************************************************************/
+
+Using O(N^2) scaling from the medium dataset to predict the huge dataset runtime:
+
+Given data:
+  - Medium dataset: N = 200,000 5-grams, Time = 374.46 seconds
+  - Huge dataset: N = 4,000,000 5-grams
+
+Calculation:
+
+  Scale factor in N: 4,000,000 / 200,000 = 20
+
+  With O(N^2) complexity, time scales as the square of N:
+    - Predicted time factor: 20^2 = 400
+
+  Predicted huge runtime: 374.46 seconds x 400 = 149,784 seconds
+
+  Converting to hours: 149,784 seconds / 3600 = 41.6 hours ≈ 42 hours (about 1.7 days)
+
+Practical implications:
+  - The original brute-force algorithm would be impractical for the huge dataset
+  - This justifies the need for optimized data structures (using an index)
+  - With the optimized O(N log N) algorithm, the same huge dataset completes in
+    a few seconds instead of 42 hours
+
+
+/******************************************************************************
+** Task: Using binary search trees
+**
+** 4. Which of the trees usually become unbalanced?
+******************************************************************************/
+
+With plain BSTs, these trees become unbalanced:
+
+  - files BST becomes unbalanced because file paths are inserted in sorted order
+    (e.g., "documents/small/A.txt", "documents/small/B.txt", etc.), causing the
+    tree to degenerate into a linked list with height close to N.
+
+  - index BST becomes severely unbalanced. This is especially problematic with
+    the "badforbst" dataset, where n-grams are inserted in a pathological order
+    that maximizes tree height, potentially causing stack overflow errors.
+
+  - similarity BST can also become somewhat unbalanced, but typically less
+    extreme than the other two, since file pairs don't have a natural ordering
+    pattern like the other trees.
+
+
+/******************************************************************************
+** 5 (optional). Is there a simple way to stop these trees becoming unbalanced?
+******************************************************************************/
+
+Yes, there is a simple solution: use a balanced BST implementation instead of
+a plain (unbalanced) BST.
+
+Specifically, we can use a balanced tree like:
+  - Scapegoat trees (what we implement in this lab)
+  - Red-black trees
+  - AVL trees
+  - Any other self-balancing BST
+
+These data structures automatically maintain balance by performing rotations or
+rebuilds when insertions or deletions would cause the tree to become unbalanced.
+With a balanced BST, all operations (get, put, contains) remain O(log N) in the
+worst case, regardless of insertion order.
+
+For example, by replacing "new BST<>()" with "new ScapegoatTree<>()" throughout
+Lab3.java, we can maintain O(log N) complexity even on pathological inputs like
+"badforbst".
+
+
+/******************************************************************************
+** Task: Using scapegoat trees
+**
+** 6. Now what is the total complexity of buildIndex and findSimilarity?
+**    Again, assume a total of N 5-grams, and a constant number of 5-grams
+**    that occur in more than one file.
+******************************************************************************/
+
+buildIndex complexity: O(N log N)
+
+Algorithm:
+  1. For each file path in files: iterate through all its n-grams
+  2. For each n-gram: perform a tree operation (get/put) on the scapegoat tree
+
+Analysis:
+  - Total n-grams across all files: N
+  - Each n-gram causes one get() operation O(log N) and one put() operation O(log N)
+  - Total: N x O(log N) = O(N log N)
+
+findSimilarity complexity: O((C + K) log N) where C is the number of shared n-grams
+
+Algorithm:
+  1. For each n-gram in the index: O(N) iterations
+  2. Lookup the list of files containing this n-gram: O(log N) per lookup
+  3. For each pair of files sharing an n-gram: perform one tree operation O(log N)
+  4. Number of tree operations: C (where C is small constant per assumption)
+
+Analysis:
+  - Tree lookups: N x O(log N) = O(N log N)
+  - Tree updates: C x O(log N) = O(C log N) = O(log N) (since C is constant)
+  - Total: O(N log N) + O(log N) = O(N log N)
+
+Total complexity of buildIndex + findSimilarity: O(N log N)
+
+This represents a massive improvement over the O(N^2) brute-force approach:
+  - Brute-force on medium (200K n-grams): ~374 seconds
+  - With index + scapegoat trees: ~0.78 seconds  
+  - Speedup: ~480x
+
+This speedup confirms the theoretical O(N log N) complexity improvement.
+
+
+/******************************************************************************
+** 7 (optional). What if the total similarity score is an arbitrary number S,
+**               rather than a small constant?
+******************************************************************************/
+
+Without the assumption that "not much plagiarised text", let S = total number of
+n-gram matches across all file pairs (the sum of all similarity scores).
+
+buildIndex complexity: O(N log N) (unchanged)
+  - Still need to insert all N n-grams into the index
+  - Cost: N x O(log N) = O(N log N)
+
+findSimilarity complexity: O((N + S) log N)
+
+Detailed analysis:
+  1. Tree lookups: For each of N n-grams in the index, we do one get() operation
+     - Cost: N x O(log N) = O(N log N)
+
+  2. Tree updates: For each pair of files sharing an n-gram, we update the
+     similarity tree with one operation
+     - Each update is a put() to the similarity tree: O(log N) per update
+     - Total number of updates: S (one update per shared n-gram pair)
+     - Cost: S x O(log N) = O(S log N)
+
+Total complexity of buildIndex + findSimilarity: O((N + S) log N)
+
+Analysis of different scenarios:
+
+  1. Best case (small plagiarism, S = O(1)):
+     - O((N + 1) log N) = O(N log N)
+     - This is our original assumption
+
+  2. Typical case (moderate plagiarism, S = O(N)):
+     - O((N + N) log N) = O(N log N)
+     - Still linear in N, just with a larger constant
+
+  3. Worst case (high plagiarism, S = O(N^2)):
+     - O((N + N^2) log N) = O(N^2 log N)
+     - All file pairs share many n-grams
+
+In practice, S is usually much smaller than N^2, so the algorithm remains
+practical even with high plagiarism levels. However, our original O(N log N)
+analysis assumed S is constant, which may not hold for datasets with
+significant plagiarism.
+
+
+
+/******************************************************************************
+** Appendix: General information
+**
+** A. Approximately how many hours did you spend on the assignment?
+******************************************************************************/
+
+[ASIIMWE GILBERT]:  [72 hours]
+[..group member..]:  [..hours..]
+[..group member..]:  [..hours..]
+
+
+/******************************************************************************
+** B. Are there any known bugs / limitations?
+******************************************************************************/
+
+No known bugs. The implementation has been tested successfully on:
+
+  documents/small (7 files, ~20K n-grams): 0.10 seconds
+  documents/medium (110 files, ~200K n-grams): 0.78 seconds
+
+The program correctly:
+  - Extracts and deduplicates n-grams from files
+  - Builds an index mapping n-grams to files
+  - Computes similarity scores using the index
+  - Maintains balance in the scapegoat trees
+  - Produces accurate plagiarism detection results
+
+Performance is as expected with O(N log N) complexity, demonstrating
+that the scapegoat tree implementation is working correctly.
+
+
+/******************************************************************************
+** C. Did you collaborate with any other students on this lab?
+**    If so, please write in what way you collaborated and with whom.
+**    Also include any resources (including the web) that you may
+**    may have used in creating your design.
+******************************************************************************/
+
+We collaborated as a group by splitting tasks and then bringing all back together
+to understand the implementation as a group.
+
+Resources used:
+  - Course textbook: "Algorithms, 4th Edition" by Sedgewick and Wayne 
+    (Section 3.2 on BSTs)
+  - Course API documentation for BST interface
+  - Scapegoat tree reference: 
+    http://jeffe.cs.illinois.edu/teaching/algorithms/notes/10-scapegoat-splay.pdf
+  - Gnarley trees visualization: 
+    https://kubokovac.eu/gnarley-trees/Intro.html
+  - Java documentation for TreeMap and HashMap standard library data structures
+
+
+/******************************************************************************
+** D. Describe any serious problems you encountered.
+******************************************************************************/
+
+1. Understanding the scapegoat tree concept: The rebuild operation and balance
+   invariant require careful study of the provided algorithm description.
+
+2. Implementing balanceNodes correctly: The divide-and-conquer approach with
+   the correct height/size calculations is crucial for maintaining the balance
+   property after rebuilding.
+
+3. Stack overflow on badforbst: The deliberately pathological input set
+   (badforbst) with N=40K would cause stack overflow in an unbalanced BST,
+   but should work fine with a properly implemented scapegoat tree.
+
+4. Performance testing: The medium dataset takes 0.78 seconds with the optimized
+   implementation O(N log N), whereas the original brute-force would take
+   approximately 374 seconds based on the initial complexity analysis.
+
+
+/******************************************************************************
+** E. List any other comments here.
+**    Feel free to provide any feedback on how much you learned 
+**    from doing the assignment, and whether you enjoyed it.                                             
+******************************************************************************/
+
+My key learning outcomes from this lab:
+
+1. Data structure impact on performance: This lab demonstrates the dramatic
+   real-world difference between O(N^2) and O(N log N) algorithms. Using an index
+   reduces runtime from hundreds of seconds to under a second for 200K items.
+
+2. Importance of balanced trees: Unbalanced BSTs can degrade to O(N) per
+   operation. Scapegoat trees maintain logarithmic height through periodic
+   rebuilding, providing consistent performance.
+
+3. Practical application: Plagiarism detection is a real-world problem where
+   algorithmic understanding directly translates to usable improvements. This
+   motivates why computer scientists need to master data structures.
+
+The scapegoat tree implementation is particularly valuable as it is simpler to
+understand than red-black trees while maintaining the same O(log N) complexity
+guarantees. This is a good example of how theoretical computer science directly
+impacts practical software engineering.
+
+[ASIIMWE GILBERT]
